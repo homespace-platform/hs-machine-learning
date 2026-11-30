@@ -1,0 +1,10 @@
+zone,category,vnd_per_m2,note
+central,ROOM,180000,Uoc luong theo mat bang gia thue HCM - chua doi chieu nguon cong bo
+central,APARTMENT,200000,Uoc luong
+central,HOUSE,180000,Uoc luong (tinh tren dien tich san)
+ring,ROOM,130000,Uoc luong
+ring,APARTMENT,150000,Uoc luong
+ring,HOUSE,110000,Uoc luong
+outer,ROOM,90000,Uoc luong
+outer,APARTMENT,110000,Uoc luong
+outer,HOUSE,60000,Uoc luong

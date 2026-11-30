@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+.ipynb_checkpoints/
+.pytest_cache/
+price/data/*
+!price/data/.gitkeep
+price/artifacts/*
+!price/artifacts/.gitkeep
+!price/artifacts/backup/
+price/artifacts/backup/*
+!price/artifacts/backup/.gitkeep
