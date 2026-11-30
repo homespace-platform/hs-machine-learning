@@ -644,7 +644,7 @@ wheels = [
 ]
 
 [[package]]
-name = "hs-machine-learning-lab"
+name = "hs-machine-learning"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [

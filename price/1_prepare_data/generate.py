@@ -1,22 +1,22 @@
-"""Bước 1b: sinh ~3.000 tin thuê giả lập quanh các phường trong wards.csv -> price/data/listings.csv.
+"""Generate ~3,000 simulated rental listings around the wards in wards.csv -> price/data/listings.csv.
 
-Tên cột và giá trị enum khớp field của Core (hs-listing-service), đối chiếu với hs-infra/postgres/seed/listings_seed_hcm.sql.
-Giá = đơn giá/m² theo vùng x loại x diện tích x (nội thất, tiện ích, đặc điểm từng loại) x hệ số khoảng cách
-tới trung tâm x nhiễu lognormal, cộng ~2% tin giá bất thường. Seed cố định nên chạy lại ra cùng kết quả.
+Column names and enum values match the Core fields (hs-listing-service), checked against hs-infra/postgres/seed/listings_seed_hcm.sql.
+Price = zone x category price per m2 x area x (furnishing, amenities, category-specific features) x distance-to-centre
+factor x lognormal noise, plus ~2% abnormal listings. The random state is fixed, so a rerun gives the same result.
 """
 import numpy as np
 import pandas as pd
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-CENTER = (10.7721, 106.6980)  # Chợ Bến Thành
+CENTER = (10.7721, 106.6980)  # Ben Thanh Market
 FURNISH_UPLIFT = {"UNFURNISHED": 0.0, "BASIC": 0.05, "PARTIALLY_FURNISHED": 0.10, "FULLY_FURNISHED": 0.18, "LUXURY": 0.30}
-# 11 mã tiện ích của Core (ListingReferenceSeeds.AMENITIES); PARKING chỉ có với căn hộ, phòng trọ chỉ có một phần.
+# The 11 Core amenity codes (ListingReferenceSeeds.AMENITIES); PARKING exists only for apartments, rooms get a subset.
 AMENITIES = ["WIFI", "AIR_CONDITIONER", "WATER_HEATER", "REFRIGERATOR", "WASHING_MACHINE", "ELEVATOR",
              "PARKING", "SECURITY_24_7", "CAMERA", "SWIMMING_POOL", "GYM"]
 ALLOWED = {"ROOM": {"WIFI", "ELEVATOR", "SECURITY_24_7", "CAMERA", "SWIMMING_POOL", "GYM"},
            "APARTMENT": set(AMENITIES), "HOUSE": set(AMENITIES) - {"PARKING"}}
-SPARSE = {"Xã Cần Giờ", "Xã Củ Chi", "Phường Tân Sơn Nhất"}  # cố ý ít tin để demo "khu thiếu dữ liệu"
+SPARSE = {"Xã Cần Giờ", "Xã Củ Chi", "Phường Tân Sơn Nhất"}  # deliberately few listings, to demo an "area with little data"
 DETAIL_COLS = ["land_area_m2", "total_floors", "has_garage", "has_rooftop", "frontage_width_m", "floor_number",
                "building_total_floors", "restroom_type", "kitchen_type", "has_window", "balcony_type",
                "has_mezzanine", "parking_policy"]
@@ -29,7 +29,7 @@ def km_to_center(lat, lon):
 
 
 def listing_details(rng, cat):
-    """Trả (đặc điểm riêng của loại tin, hệ số giá, diện tích, số phòng ngủ, số phòng tắm, số người tối đa)."""
+    """Return (category-specific details, price factor, area, bedrooms, bathrooms, max occupants)."""
     if cat == "ROOM":
         area = rng.uniform(15, 35)
         d = {"floor_number": int(rng.integers(0, 5)), "restroom_type": str(rng.choice(["PRIVATE", "SHARED"], p=[0.75, 0.25])),
@@ -49,7 +49,7 @@ def listing_details(rng, cat):
         floor = int(rng.integers(2, total))
         baths = 1 if beds <= 1 else (2 if area < 105 else 3)
         return {"floor_number": floor, "building_total_floors": total}, 1 + 0.004 * floor, area, beds, baths, max(2, 2 * beds)
-    area = rng.uniform(60, 250)  # HOUSE: area_m2 là diện tích sàn
+    area = rng.uniform(60, 250)  # HOUSE: area_m2 is the floor area
     floors = int(rng.integers(2, 6))
     beds = int(max(2, min(5, 2 + (area - 80) // 65)))
     d = {"land_area_m2": round(area / floors / 0.85, 1), "total_floors": floors, "has_garage": bool(rng.random() < 0.25),
@@ -71,7 +71,7 @@ def generate(total=3000, seed=42) -> pd.DataFrame:
         detail, factor, area, beds, baths, occupants = listing_details(rng, cat)
         furn = str(rng.choice(list(FURNISH_UPLIFT), p=[0.2, 0.25, 0.2, 0.25, 0.1]))
         amenities = [a for a in AMENITIES if a in ALLOWED[cat] and rng.random() < 0.3]
-        # lệch ngẫu nhiên ~600 m quanh tâm phường, không bịa số nhà
+        # random offset of ~600 m around the ward centre; no invented house numbers
         lat, lon = w["lat"] + rng.normal(0, 0.0035), w["lon"] + rng.normal(0, 0.0035)
         d = km_to_center(lat, lon)
         price = (bands[(w["zone"], cat)] * area * (1 + FURNISH_UPLIFT[furn]) * (1 + 0.02 * len(amenities)) * factor
@@ -94,5 +94,5 @@ if __name__ == "__main__":
     df = generate()
     path = ROOT / "price/data/listings.csv"
     df.to_csv(path, index=False, encoding="utf-8")
-    print(f"OK {len(df)} tin -> {path}")
+    print(f"OK {len(df)} listings -> {path}")
     print(df.groupby(["zone", "category"])["price"].median().unstack().round(-4))

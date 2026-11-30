@@ -1,30 +1,22 @@
-# hs-machine-learning-lab
+# hs-machine-learning
 
-Lab ML tách khỏi codebase chính của HomeSpace. Thử nghiệm ở đây, đạt yêu cầu mới đưa model sang `hs-ai-service`.
+Machine learning lab for HomeSpace, kept apart from the main codebase. Models are built and evaluated here; a model that passes the bar is handed to `hs-ai-service`.
 
-## Cài đặt
-```bash
-uv sync
-uv run jupyter lab      # mở notebook
-uv run pytest           # chạy test
-```
+## Rental price suggestion (`price/`)
 
-## Bài toán: Tham khảo giá thuê (`price/`)
-| Bước | Thư mục | Kết quả |
-|---|---|---|
-| 0 | `0_market/` | Khung giá theo vùng/phường × loại tin (có nguồn) |
-| 1 | `1_prepare_data/` | Sinh dữ liệu seed 3 vùng (trung tâm / vành đai / ngoại thành) → `data/` |
-| 2 | `2_model/` | Train → `artifacts/price_model.pkl` |
-| 3 | `3_evaluation/` | MAE, so với baseline trung vị, biểu đồ |
+Suggests a monthly rent for a room, apartment or house from its area, location, furnishing and features. The model is a random forest trained on listings exported from the Core database; it predicts price per m2 and is compared with a median-price lookup.
 
-### Train lại (1 lệnh)
-```powershell
-make train      # học từ các tin đang đăng trong DB local (hiện 3.000 tin; sau này là dữ liệu thật)
-```
-Tự làm: lấy dữ liệu → train → vẽ biểu đồ → kiểm tra → copy `price_model.pkl` sang `hs-ai-service`. Chi tiết: [docs/HUONG_DAN_TRAIN.md](docs/HUONG_DAN_TRAIN.md).
+| Folder | Content |
+|---|---|
+| `0_market/` | Ward list with coordinates, real street names, and the zone price levels used to simulate data |
+| `1_prepare_data/` | Data generation, SQL builder for the prepared listings, and the export query for Core |
+| `2_model/` | Feature engineering, training, and publishing the model to `hs-ai-service` |
+| `3_evaluation/` | Evaluation notebook and charts |
 
-Ghi chú:
-- Python 3.12 giống `hs-ai-service`. Phiên bản `scikit-learn` phải **trùng** giữa lab và service, nếu khác thì file `.pkl` có thể không mở được.
-- `data/` và `artifacts/` không commit, vì sinh lại được.
-- Dữ liệu tham khảo trong `hs-infra/postgres` **chỉ đọc**, không sửa.
-- Tọa độ lấy từ © OpenStreetMap contributors (ODbL).
+The operating guide is in Vietnamese: [docs/HUONG_DAN_TRAIN.md](docs/HUONG_DAN_TRAIN.md).
+
+## Data and licence notes
+
+- Training data is simulated until real listings exist. Error figures on simulated data show that the pipeline works; they do not measure accuracy on the real market.
+- Street names and reference coordinates come from OpenStreetMap, (c) OpenStreetMap contributors, ODbL.
+- Reference data in `hs-infra/postgres` is only read, never modified.

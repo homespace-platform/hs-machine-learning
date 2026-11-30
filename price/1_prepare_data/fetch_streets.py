@@ -1,7 +1,8 @@
-"""Bước 1a-2: lấy tên đường thật quanh tâm mỗi phường bằng reverse geocode của OpenStreetMap (Nominatim).
+"""Get real street names around the centre of each ward using OpenStreetMap reverse geocoding (Nominatim).
 
-Mỗi phường lấy ~16 điểm mẫu quanh tâm, hỏi "điểm này thuộc đường nào" rồi giữ cặp (đường, tọa độ trên đường).
-Kết quả: price/0_market/streets.csv. Chạy lại được: phường nào đã có thì bỏ qua. Dữ liệu © OpenStreetMap contributors (ODbL).
+For each ward, ~16 sample points around the centre are asked "which street is this point on", and the pair
+(street, coordinates on the street) is kept.
+Output: price/0_market/streets.csv. Safe to rerun: wards already present are skipped. Data (c) OpenStreetMap contributors (ODbL).
 """
 import time
 from pathlib import Path
@@ -28,7 +29,7 @@ def main() -> None:
         found = {}
         for _ in range(SAMPLES):
             lat, lon = w.lat + rng.normal(0, 0.004), w.lon + rng.normal(0, 0.004)
-            time.sleep(1.1)  # chính sách Nominatim: tối đa 1 request/giây
+            time.sleep(1.1)  # Nominatim policy: at most 1 request per second
             try:
                 hit = session.get("https://nominatim.openstreetmap.org/reverse", timeout=20, params={
                     "lat": lat, "lon": lon, "format": "jsonv2", "zoom": 17, "accept-language": "vi"}).json()
@@ -39,7 +40,7 @@ def main() -> None:
                 found[road] = (round(float(hit["lat"]), 6), round(float(hit["lon"]), 6))
         rows.append(pd.DataFrame([{"ward_code": w.ward_code, "street": s, "lat": c[0], "lon": c[1]} for s, c in found.items()]))
         pd.concat(rows).to_csv(OUT, index=False, encoding="utf-8")
-        print(f"{w.ward}: {len(found)} đường", flush=True)
+        print(f"{w.ward}: {len(found)} streets", flush=True)
 
 
 if __name__ == "__main__":

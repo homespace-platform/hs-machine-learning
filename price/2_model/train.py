@@ -1,6 +1,6 @@
-"""Bước 2: train model đoán giá thuê, chấm điểm, so với cách tính trung vị, lưu price_model.pkl.
+"""Step 2: train the rental price model, score it, compare it with a median lookup, save price_model.pkl.
 
-Chạy: uv run python price/2_model/train.py
+Run: uv run python price/2_model/train.py
 """
 import json
 import sys
@@ -19,30 +19,36 @@ sys.path.insert(0, str(Path(__file__).parent))
 from features import FEATURES, featurize  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
-HELD_OUT_WARDS = ["Phường Hiệp Bình", "Phường Tân Thuận", "Xã Nhà Bè", "Phường Cầu Kiệu"]  # model chưa từng thấy
+HELD_OUT_WARDS = ["Phường Hiệp Bình", "Phường Tân Thuận", "Xã Nhà Bè", "Phường Cầu Kiệu"]  # never seen while training
 
 
 def clean(df: pd.DataFrame) -> pd.DataFrame:
-    """Bỏ tin giá bất thường: giá/m² lệch quá xa trung vị của cùng vùng + loại. Không dùng cột is_outlier (ngoài đời không có)."""
+    """Drop abnormal listings: price/m2 too far from the median of the same zone and category.
+
+    Deliberately ignores the is_outlier column: real data does not have it.
+    """
     ppm = df["price"] / df["area_m2"]
     med = ppm.groupby([df["zone"], df["category"]]).transform("median")
     return df[(ppm > 0.55 * med) & (ppm < 1.7 * med)]
 
 
 def pick_held_out_wards(df: pd.DataFrame) -> list[str]:
-    """4 phường bị giấu hoàn toàn để chấm 'phường chưa từng thấy'. Dữ liệu thật khác tên thì lấy 4 phường cỡ trung bình."""
+    """Four wards hidden completely, to score 'wards the model has never seen'.
+
+    If the data has different ward names, take four wards of median size instead.
+    """
     present = [w for w in HELD_OUT_WARDS if w in set(df["ward"])]
     if len(present) == len(HELD_OUT_WARDS):
         return present
     counts = df["ward"].value_counts()
     if len(counts) < 8:
-        raise ValueError(f"Cần dữ liệu từ ít nhất 8 phường để giấu 4 phường chấm điểm, hiện chỉ có {len(counts)}.")
+        raise ValueError(f"Need data from at least 8 wards to hold out 4 for scoring; only {len(counts)} found.")
     mid = len(counts) // 2
     return list(counts.index[mid - 2: mid + 2])
 
 
 def baseline_predict(train: pd.DataFrame, test: pd.DataFrame, min_samples: int = 5) -> np.ndarray:
-    """Cách 'tra bảng': trung vị giá/m² của (phường, loại); phường < 5 tin thì lùi về (vùng, loại)."""
+    """The 'lookup table' way: median price/m2 of (ward, category); a ward with < 5 listings falls back to (zone, category)."""
     t = train.assign(ppm=train["price"] / train["area_m2"])
     by_ward = t.groupby(["ward", "category"])["ppm"].agg(["median", "size"])
     by_zone = t.groupby(["zone", "category"])["ppm"].median()
@@ -60,7 +66,7 @@ def score(y, pred) -> dict:
 
 
 def fit(df: pd.DataFrame, seed: int = 42) -> RandomForestRegressor:
-    # Đoán log(giá/m²) rồi nhân lại diện tích: cây quyết định không ngoại suy được theo diện tích, còn giá/m² thì ổn định.
+    # Predict log(price/m2) and multiply by the area afterwards: trees cannot extrapolate along area, price/m2 is stable.
     return RandomForestRegressor(n_estimators=200, min_samples_leaf=2, random_state=seed, n_jobs=-1).fit(
         featurize(df), np.log(df["price"] / df["area_m2"]))
 
@@ -78,21 +84,21 @@ def run(df: pd.DataFrame, out_dir: Path, seed: int = 42) -> dict:
         "n_train": len(train), "n_test": len(test), "n_held_out_rows": len(held),
         "test_ml": score(test["price"], predict(model, test)),
         "test_baseline": score(test["price"], baseline_predict(train, test)),
-        # Phường chưa từng có trong dữ liệu học: baseline phải lùi về giá vùng, ML dùng vị trí.
+        # Wards absent from the training data: the baseline must fall back to the zone price, ML uses the location.
         "unseen_wards_ml": score(held["price"], predict(model, held)),
         "unseen_wards_baseline": score(held["price"], baseline_predict(train, held)),
     }
-    # Sai số theo từng nhóm: con số tổng có thể che mất nhóm yếu (loại tin, vùng, phường ít tin).
+    # Error per group: the overall number can hide a weak group (category, zone, wards with few listings).
     ape = (np.abs(predict(model, test) - test["price"]) / test["price"] * 100).to_numpy()
     ward_size = pd.cut(test["ward"].map(train.groupby("ward").size()).fillna(0), [-1, 10, 60, np.inf],
-                       labels=["<=10 tin", "11-60 tin", ">60 tin"])
+                       labels=["<=10 listings", "11-60 listings", ">60 listings"])
 
     def by(keys) -> dict:
         grouped = pd.DataFrame({"k": keys.to_numpy(), "ape": ape}).groupby("k", observed=True)["ape"]
         return {str(k): {"n": int(v.size), "MAPE_%": round(float(v.mean()), 1)} for k, v in grouped}
 
     results.update(test_by_category=by(test["category"]), test_by_zone=by(test["zone"]), test_by_ward_size=by(ward_size))
-    final = fit(rest, seed)  # bản dùng thật: học trên toàn bộ dữ liệu (trừ tập chấm điểm đã công bố ở trên)
+    final = fit(rest, seed)  # the model that ships: trained on everything except the held-out wards scored above
     out_dir.mkdir(parents=True, exist_ok=True)
     joblib.dump({"model": final, "features": FEATURES, "target": "log_price_per_m2", "sklearn_version": sklearn.__version__,
                  "trained_at": datetime.now(timezone.utc).isoformat(), "metrics": results}, out_dir / "price_model.pkl")
@@ -101,7 +107,7 @@ def run(df: pd.DataFrame, out_dir: Path, seed: int = 42) -> dict:
 
 
 def load_listings(path: Path) -> pd.DataFrame:
-    """Đọc CSV; xuất từ DB thật không có cột zone nên gắn theo wards.csv (phường lạ coi như 'ring')."""
+    """Read the CSV. An export from the real DB has no zone column, so derive it from wards.csv (unknown wards count as 'ring')."""
     data = pd.read_csv(path)
     if "zone" not in data:
         wards = pd.read_csv(ROOT / "price/0_market/wards.csv", dtype={"ward_code": str})
@@ -112,8 +118,8 @@ def load_listings(path: Path) -> pd.DataFrame:
 if __name__ == "__main__":
     data = load_listings(ROOT / "price/data/listings.csv")
     if data.empty:
-        raise SystemExit("Không có tin nào trong price/data/listings.csv. Kiểm tra DB đã có tin đăng chưa và container Postgres có đang chạy không.")
-    print(f"Dữ liệu: {len(data)} tin, {data['ward'].nunique()} phường.", "Ít hơn 1.500 tin nên kết quả có thể chưa đáng tin." if len(data) < 1500 else "")
+        raise SystemExit("No listings in price/data/listings.csv. Check that the DB has published listings and the Postgres container is running.")
+    print(f"Data: {len(data)} listings, {data['ward'].nunique()} wards.", "Fewer than 1,500 listings, results may be unreliable." if len(data) < 1500 else "")
     res = run(data, ROOT / "price/artifacts")
     print(json.dumps(res, ensure_ascii=False, indent=2))
-    print("\nĐã lưu price/artifacts/price_model.pkl (đừng mở file .pkl lạ, chỉ mở file do mình tạo)")
+    print("\nSaved price/artifacts/price_model.pkl (never open a .pkl you did not create yourself)")

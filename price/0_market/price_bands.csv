@@ -1,10 +1,10 @@
 zone,category,vnd_per_m2,note
-central,ROOM,180000,Uoc luong theo mat bang gia thue HCM - chua doi chieu nguon cong bo
-central,APARTMENT,200000,Uoc luong
-central,HOUSE,180000,Uoc luong (tinh tren dien tich san)
-ring,ROOM,130000,Uoc luong
-ring,APARTMENT,150000,Uoc luong
-ring,HOUSE,110000,Uoc luong
-outer,ROOM,90000,Uoc luong
-outer,APARTMENT,110000,Uoc luong
-outer,HOUSE,60000,Uoc luong
+central,ROOM,180000,Estimate based on HCMC rent levels - not yet checked against a published source
+central,APARTMENT,200000,Estimate
+central,HOUSE,180000,Estimate (per floor area)
+ring,ROOM,130000,Estimate
+ring,APARTMENT,150000,Estimate
+ring,HOUSE,110000,Estimate
+outer,ROOM,90000,Estimate
+outer,APARTMENT,110000,Estimate
+outer,HOUSE,60000,Estimate

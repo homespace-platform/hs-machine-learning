@@ -1,7 +1,7 @@
-"""Đưa price_model.pkl mới sang hs-ai-service nếu đạt điều kiện tối thiểu (make publish gọi file này sau khi train).
+"""Copy the new price_model.pkl into hs-ai-service if it passes the minimum bar (`make publish` runs this after training).
 
-Điều kiện: máy học không tệ hơn cách tra bảng, và R2 trên 0,8. Không đạt thì KHÔNG copy (trừ khi --force).
-Sau khi copy chạy test của AI service; test hỏng thì tự trả model cũ về.
+Bar: machine learning is no worse than the lookup baseline, and R2 is above 0.8. If not, nothing is copied (unless --force).
+After copying, the AI service tests run; if they fail, the old model is restored automatically.
 """
 import argparse
 import os
@@ -24,42 +24,42 @@ def problems(metrics: dict) -> list[str]:
     ml, base = metrics["test_ml"], metrics["test_baseline"]
     out = []
     if ml["MAPE_%"] > base["MAPE_%"]:
-        out.append(f"Máy học lệch {ml['MAPE_%']}% nhưng cách tra bảng chỉ lệch {base['MAPE_%']}%: dữ liệu chưa đủ để máy học hơn.")
+        out.append(f"ML is off by {ml['MAPE_%']}% but the lookup baseline only {base['MAPE_%']}%: not enough data for ML to win.")
     if ml["R2"] <= 0.8:
-        out.append(f"R2 = {ml['R2']} (cần trên 0,8).")
+        out.append(f"R2 = {ml['R2']} (must be above 0.8).")
     return out
 
 
 def weak_groups(metrics: dict) -> list[str]:
-    """Nhóm (loại tin, vùng) có đủ mẫu mà sai số cao hơn 1,5 lần mức chung. Chỉ cảnh báo, không chặn."""
+    """Groups (category, zone) with enough samples whose error is above 1.5x the overall error. Warning only, never blocks."""
     overall = metrics["test_ml"]["MAPE_%"]
     out = []
     for key in ("test_by_category", "test_by_zone"):
         for name, g in metrics.get(key, {}).items():
             if g["n"] >= 30 and g["MAPE_%"] > 1.5 * overall:
-                out.append(f"{name}: lệch {g['MAPE_%']}% (chung {overall}%, {g['n']} tin thử)")
+                out.append(f"{name}: off by {g['MAPE_%']}% (overall {overall}%, {g['n']} test listings)")
     return out
 
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--force", action="store_true", help="copy dù chưa đạt điều kiện")
+    parser.add_argument("--force", action="store_true", help="copy even if the bar is not met")
     force = parser.parse_args().force
 
-    new = joblib.load(NEW)  # file do chính train.py vừa tạo
+    new = joblib.load(NEW)  # written by train.py a moment ago
     metrics = new["metrics"]
     old = joblib.load(TARGET)["metrics"] if TARGET.exists() else None
-    print(f"Model mới : lệch {metrics['test_ml']['MAPE_%']}% (tra bảng {metrics['test_baseline']['MAPE_%']}%), R2 {metrics['test_ml']['R2']}")
+    print(f"New model : off by {metrics['test_ml']['MAPE_%']}% (lookup {metrics['test_baseline']['MAPE_%']}%), R2 {metrics['test_ml']['R2']}")
     if old:
-        print(f"Model cũ  : lệch {old['test_ml']['MAPE_%']}% (đo trên dữ liệu lúc đó, không so thẳng được nếu đổi nguồn dữ liệu)")
+        print(f"Old model : off by {old['test_ml']['MAPE_%']}% (measured on its own data, not comparable if the data source changed)")
 
     for line in weak_groups(metrics):
-        print("LƯU Ý nhóm yếu:", line)
+        print("WEAK GROUP:", line)
     bad = problems(metrics)
     for line in bad:
-        print("CHƯA ĐẠT:", line)
+        print("NOT PASSED:", line)
     if bad and not force:
-        print("=> Không copy. Chờ thêm dữ liệu, hoặc chạy lại với -Force nếu bạn chấp nhận.")
+        print("=> Not copying. Wait for more data, or run `make publish-force` if you accept it.")
         return 1
 
     backup = None
@@ -72,17 +72,17 @@ def main() -> int:
     try:
         passed = subprocess.run(["uv", "run", "pytest", "tests/unit/test_price_estimate.py", "-q"], cwd=AI,
                                 env={k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"}).returncode == 0
-    except OSError:  # không chạy được uv/pytest cũng phải trả model cũ về
+    except OSError:  # if uv/pytest cannot even start, the old model must still be restored
         passed = False
     if not passed:
         if backup:
             shutil.copy2(backup, TARGET)
-        print("=> Test của AI service hỏng hoặc không chạy được, đã trả model cũ về.")
+        print("=> AI service tests failed or could not run; old model restored.")
         return 1
-    print(f"OK: đã copy sang {TARGET}")
+    print(f"OK: copied to {TARGET}")
     if backup:
-        print(f"Model cũ được lưu ở {backup}")
-    print("Việc tiếp theo: khởi động lại AI service. Muốn lên server thì commit file .pkl, push, rồi Deploy trên Dokploy.")
+        print(f"Old model saved at {backup}")
+    print("Next: restart the AI service. To ship to a server, commit the .pkl, push, then deploy.")
     return 0
 
 

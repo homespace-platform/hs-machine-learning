@@ -1,15 +1,15 @@
-# Train lai model gia thue tu DB local (Docker) roi copy price_model.pkl sang hs-ai-service.
+# Retrain the rental price model from the local (Docker) DB, then copy price_model.pkl into hs-ai-service.
 #
-#   make train           lay du lieu -> train -> ve bieu do -> copy model sang hs-ai-service
-#   make data            chi lay du lieu ra price/data/listings.csv
-#   make model           chi train
-#   make charts          chi ve lai bieu do
-#   make publish         chi copy model sang hs-ai-service (chi copy khi dat dieu kien)
-#   make publish-force   copy du chua dat dieu kien
-#   make test            chay test cua repo lab
+#   make train           get data -> train -> redraw charts -> copy the model into hs-ai-service
+#   make data            only export listings to price/data/listings.csv
+#   make model           only train
+#   make charts          only redraw the charts
+#   make publish         only copy the model into hs-ai-service (copies only if it passes the bar)
+#   make publish-force   copy even if it does not pass the bar
+#   make test            run the lab tests
 #
-# Doi container hoac ten DB:  make train CONTAINER=hs-postgres DB=homespace_core
-# Lenh dung chung cho cmd.exe va sh, nen khong dung dau ; && || hay chuyen huong o day.
+# Change the container or DB name:  make train CONTAINER=hs-postgres DB=homespace_core
+# Commands are kept portable between cmd.exe and sh, so no ; && || or redirects here.
 
 CONTAINER ?= hs-postgres
 DB ?= homespace_core
@@ -19,12 +19,12 @@ export PYTHONIOENCODING = utf-8
 
 help:
 	@echo make train / data / model / charts / publish / publish-force / test
-	@echo Chi tiet: docs/HUONG_DAN_TRAIN.md
+	@echo Guide: docs/HUONG_DAN_TRAIN.md
 
 train: data model charts publish
 
 data:
-	@echo == 1/4 Lay du lieu tu DB local ==
+	@echo == 1/4 Export listings from the local DB ==
 	docker cp price/1_prepare_data/export_listings.psql $(CONTAINER):/q.psql
 	docker cp price/1_prepare_data/export_listings.sh $(CONTAINER):/export.sh
 	docker exec $(CONTAINER) sh /export.sh $(DB)
@@ -35,11 +35,11 @@ model:
 	uv run python price/2_model/train.py
 
 charts:
-	@echo == 3/4 Ve lai bieu do ==
+	@echo == 3/4 Redraw charts ==
 	uv run jupyter nbconvert --to notebook --execute --inplace price/3_evaluation/evaluate.ipynb
 
 publish:
-	@echo == 4/4 Copy model sang hs-ai-service ==
+	@echo == 4/4 Copy the model into hs-ai-service ==
 	uv run python price/2_model/publish_model.py
 
 publish-force:

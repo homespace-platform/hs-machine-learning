@@ -25,7 +25,7 @@ def test_train_saves_loadable_model_and_beats_zero(tmp_path):
     bundle = joblib.load(tmp_path / "price_model.pkl")
     assert bundle["features"] == train.FEATURES
     assert res["test_ml"]["MAPE_%"] < 25 and res["test_ml"]["R2"] > 0.8
-    # tập 'phường chưa từng thấy' phải được chấm riêng và không lọt vào lúc học
+    # the 'unseen wards' set must be scored separately and must not leak into training
     assert res["n_held_out_rows"] > 0
     assert set(res["test_by_category"]) == {"ROOM", "APARTMENT", "HOUSE"} and res["test_by_zone"] and res["test_by_ward_size"]
 
@@ -38,7 +38,7 @@ def test_clean_drops_extreme_price_per_m2():
 
 def test_held_out_wards_fall_back_when_default_names_are_missing():
     df = gen.generate(total=600, seed=2)
-    df["ward"] = df["ward"].map(lambda w: "X " + w)  # phường 'thật' đặt tên khác
+    df["ward"] = df["ward"].map(lambda w: "X " + w)  # 'real' wards with different names
     chosen = train.pick_held_out_wards(df)
     assert len(chosen) == 4 and all(w in set(df["ward"]) for w in chosen)
     with pytest.raises(ValueError):

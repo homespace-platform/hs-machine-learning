@@ -7,7 +7,7 @@ lấy tin từ DB local  →  train  →  vẽ biểu đồ  →  kiểm tra k�
 ```
 
 ```powershell
-cd D:\Projects\homespace\hs-machine-learning-lab
+cd D:\Projects\homespace\hs-machine-learning
 make train
 ```
 Cần: `make` (đã có), `uv`, Docker, và container `hs-postgres` đang chạy (`docker start hs-postgres`). Xong thì **khởi động lại AI service** là dùng được model mới.
@@ -34,7 +34,7 @@ Cần: `make` (đã có), `uv`, Docker, và container `hs-postgres` đang chạy
 Bước nào lỗi thì `make` **dừng ngay**, không chạy bước sau. Model của AI service chỉ bị đổi ở bước 4, và có bảo vệ ở trên. Script không bao giờ ghi vào DB (chỉ đọc).
 
 ## Đọc cảnh báo
-Khi copy model, nếu thấy dòng `LƯU Ý nhóm yếu: ROOM: lệch 18%...` nghĩa là một loại tin hoặc vùng có đủ mẫu mà sai số cao hơn 1,5 lần mức chung (thường do dữ liệu nhóm đó quá ít hoặc lẫn tin rác). Model vẫn được copy; hãy xem hình `07_sai_so_theo_nhom.png`.
+Các thông báo của script bằng tiếng Anh. Khi copy model, nếu thấy dòng `WEAK GROUP: ROOM: off by 18% ...` nghĩa là một loại tin hoặc vùng có đủ mẫu mà sai số cao hơn 1,5 lần mức chung (thường do dữ liệu nhóm đó quá ít hoặc lẫn tin rác). Model vẫn được copy; hãy xem hình `07_error_by_group.png`.
 
 ## Sau này khi DB có dữ liệu thật
 Vẫn **đúng một lệnh `make train`**, không đổi gì: model học từ các tin đang đăng trong DB. Dữ liệu thật cần **từ 1.500 tin** và **ít nhất 8 phường**. Nếu DB còn lẫn tin mô phỏng cũ thì xóa chúng trước, vì giá mô phỏng sẽ làm model học sai. Script chỉ lấy đặc điểm căn nhà, vị trí và giá, **không lấy** tên chủ nhà, email, số điện thoại hay mô tả tin.
@@ -42,15 +42,15 @@ Vẫn **đúng một lệnh `make train`**, không đổi gì: model học từ 
 Lấy dữ liệu từ DB Production (làm sau): chưa có trong lệnh này.
 
 ## Nạp lại 3.000 tin mô phỏng (nếu DB local bị xóa)
-Chạy 3 file trong `price/data/seed_sql/` (`listings_seed_ml_central.sql`, `_ring.sql`, `_outer.sql`) vào DB `homespace_core`; mỗi file lỗi thì không để lại gì, chạy lại không nhân đôi dữ liệu. Kiểm tra đủ bằng `price/1_prepare_data/check_seed.sql`.
+Chạy 3 file trong `price/data/prepared_sql/` (`listings_prepared_central.sql`, `_ring.sql`, `_outer.sql`) vào DB `homespace_core`; mỗi file lỗi thì không để lại gì, chạy lại không nhân đôi dữ liệu. Kiểm tra đủ bằng `price/1_prepare_data/check_prepared_data.sql`.
 
 ## Lỗi thường gặp
 | Hiện tượng | Cách xử lý |
 |---|---|
 | `No such container` / `is not running` | `docker start hs-postgres` |
-| `Không có tin nào` | DB chưa có tin đã đăng (xem mục nạp lại 3.000 tin) |
-| `Cần dữ liệu từ ít nhất 8 phường` | Chờ thêm dữ liệu |
-| `CHƯA ĐẠT` | Dữ liệu chưa đủ để máy học hơn cách tra bảng; chờ thêm hoặc `make publish-force` |
+| `No listings in price/data/listings.csv` | DB chưa có tin đã đăng (xem mục nạp lại 3.000 tin) |
+| `Need data from at least 8 wards ...` | Chờ thêm dữ liệu |
+| `NOT PASSED` | Dữ liệu chưa đủ để máy học hơn cách tra bảng; chờ thêm hoặc `make publish-force` |
 | `make: command not found` | Cài GNU Make (hoặc `scoop install make`) |
 | API `/price/estimate` trả 503 | Xem log AI service; scikit-learn phải là bản 1.9.1 |
 

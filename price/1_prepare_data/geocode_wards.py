@@ -1,8 +1,8 @@
-"""Bước 1a: lấy tâm của ~30 phường/xã đại diện 3 vùng giá từ OpenStreetMap (Nominatim).
+"""Get the centre of ~30 representative wards/communes of the 3 price zones from OpenStreetMap (Nominatim).
 
-Mã phường lấy từ catalog Vietmap của hs-web-app (chỉ đọc) để khớp với Core.
-Kết quả: price/0_market/wards.csv. Ward không tìm ra / nằm ngoài TP.HCM thì bỏ qua, không bịa tọa độ.
-Dữ liệu © OpenStreetMap contributors (ODbL).
+Ward codes come from the Vietmap catalog of hs-web-app (read only), so they match Core.
+Output: price/0_market/wards.csv. A ward that is not found, or lies outside HCMC, is skipped; coordinates are never invented.
+Data (c) OpenStreetMap contributors (ODbL).
 """
 import json
 import time
@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 CATALOG = ROOT.parent / "hs-web-app" / "data" / "vietmap" / "ward.json"
 OUT = ROOT / "price" / "0_market" / "wards.csv"
 HCM_CITY_ID = "12"
-# Hộp bao TP.HCM (sau sáp nhập có thêm Bình Dương/Vũng Tàu, ta chỉ lấy phần cũ của TP.HCM)
+# Bounding box of HCMC (after the merger the catalog also holds Binh Duong / Vung Tau; only the old HCMC part is wanted)
 LAT, LON = (10.35, 11.20), (106.35, 107.05)
 
 ZONES = {
@@ -38,23 +38,23 @@ def main() -> None:
         for name in names:
             ward = wards.get(f"Phường {name}") or wards.get(f"Xã {name}")
             if ward is None:
-                missing.append((zone, name, "không có trong catalog"))
+                missing.append((zone, name, "not in the catalog"))
                 continue
-            time.sleep(1.1)  # chính sách Nominatim: tối đa 1 request/giây
+            time.sleep(1.1)  # Nominatim policy: at most 1 request per second
             hits = session.get("https://nominatim.openstreetmap.org/search", timeout=20, params={
                 "q": f"{ward['name']}, Thành phố Hồ Chí Minh, Việt Nam", "format": "json", "limit": 3,
             }).json()
             hit = next((h for h in hits if LAT[0] <= float(h["lat"]) <= LAT[1] and LON[0] <= float(h["lon"]) <= LON[1]), None)
             if hit is None:
-                missing.append((zone, name, "OSM không tìm ra"))
+                missing.append((zone, name, "not found in OSM"))
                 continue
             rows.append({"zone": zone, "ward_code": ward["code"], "ward": ward["name_with_type"],
                          "lat": round(float(hit["lat"]), 7), "lon": round(float(hit["lon"]), 7),
                          "osm_name": hit["display_name"][:120]})
     pd.DataFrame(rows).to_csv(OUT, index=False, encoding="utf-8")
-    print(f"OK {len(rows)} phường -> {OUT}")
+    print(f"OK {len(rows)} wards -> {OUT}")
     for m in missing:
-        print("BỎ QUA", m)
+        print("SKIPPED", m)
 
 
 if __name__ == "__main__":

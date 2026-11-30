@@ -1,7 +1,7 @@
-"""Biến một tin thành các con số cho model. Dùng chung cho train và (sau này) cho hs-ai-service.
+"""Turn one listing into the numbers the model needs. Shared by training and (later) hs-ai-service.
 
-Tên cột = tên field của Core. Mọi field ở đây đều có trong form đăng tin, nên lúc đoán giá chủ nhà đã nhập sẵn.
-Cố ý KHÔNG dùng tên phường: phường chưa có tin nào vẫn đoán được nhờ tọa độ.
+Column names = Core field names. Every field here exists in the listing form, so it is already filled in when the price is suggested.
+The ward name is deliberately NOT a feature: a ward with no listings can still be priced from its coordinates.
 """
 import pandas as pd
 
@@ -18,7 +18,7 @@ FEATURES = (NUMERIC + ["furnishing_level", "amenity_count", "has_elevator", "has
 def featurize(df: pd.DataFrame) -> pd.DataFrame:
     x = pd.DataFrame(index=df.index)
     for c in NUMERIC:
-        x[c] = pd.to_numeric(df[c], errors="coerce").fillna(0)  # field không áp dụng cho loại tin này -> 0
+        x[c] = pd.to_numeric(df[c], errors="coerce").fillna(0)  # field not applicable to this category -> 0
     for c in BOOLEAN:
         x[c] = df[c].map(lambda v: 1 if v in (True, "True", "true") else 0)
     x["furnishing_level"] = df["furnishing_status"].map(FURNISH_ORDER)
