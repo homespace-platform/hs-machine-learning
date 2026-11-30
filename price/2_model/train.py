@@ -16,6 +16,7 @@ from sklearn.metrics import mean_absolute_error, r2_score
 from sklearn.model_selection import train_test_split
 
 sys.path.insert(0, str(Path(__file__).parent))
+from defaults import DATA_NOTE, category_defaults, input_ranges, ward_positions  # noqa: E402
 from features import FEATURES, featurize  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -101,7 +102,9 @@ def run(df: pd.DataFrame, out_dir: Path, seed: int = 42) -> dict:
     final = fit(rest, seed)  # the model that ships: trained on everything except the held-out wards scored above
     out_dir.mkdir(parents=True, exist_ok=True)
     joblib.dump({"model": final, "features": FEATURES, "target": "log_price_per_m2", "sklearn_version": sklearn.__version__,
-                 "trained_at": datetime.now(timezone.utc).isoformat(), "metrics": results}, out_dir / "price_model.pkl")
+                 "trained_at": datetime.now(timezone.utc).isoformat(), "metrics": results,
+                 # The homepage price reference starts from these (typical unit per category, ward positions) and asks the model.
+                 "defaults": category_defaults(df), "wards": ward_positions(df), "ranges": input_ranges(df), "data_note": DATA_NOTE}, out_dir / "price_model.pkl")
     (out_dir / "metrics.json").write_text(json.dumps(results, ensure_ascii=False, indent=2), "utf-8")
     return results
 
