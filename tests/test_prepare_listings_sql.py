@@ -32,5 +32,6 @@ def test_render_replaces_template_pieces_and_keeps_structure():
     sql = b.render(b.TEMPLATE.read_text("utf-8"), "central", addresses, catalog, bands, wards)
     assert "<> 15\n" in sql and "homespace-ml-central-v1-charge-" in sql and "hs_ml_zone_price" in sql
     assert "NEARBY SNAPSHOT" not in sql and "TomTom" not in sql
+    assert "jfif" not in sql and "public/seed/" in sql and "m.active IS TRUE)<>5" in sql  # 5 S3 seed images per listing
     assert sql.count("INSERT INTO listing_room_details") == 1  # table structure is kept as in the template
     assert len({a["id"] for a in addresses}) == 15

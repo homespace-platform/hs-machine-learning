@@ -106,6 +106,50 @@ def price_sql(bands: pd.DataFrame) -> str:
          ) / 50000) * 50000)::numeric(18,2) AS price_amount,"""
 
 
+S3_BASE = "https://homespace-production-files.s3.ap-southeast-1.amazonaws.com/"
+# 5 images from one of the 5 S3 sets of the listing's category (sets spread round-robin); the cover is random but fixed per listing.
+MEDIA_SQL = """-- Demo: 5 S3 images per listing from public/seed/<category>/<set>/1..5.jpg (list: price/data/images/README.md).
+CREATE TEMP TABLE hs_ml_media ON COMMIT DROP AS
+SELECT s.n, s.listing_id, s.owner_id, img.i AS media_order, img.i = s.cover AS is_cover, (img.i - s.cover + 5) % 5 AS sort_order,
+       'public/seed/' || s.folder || '/' || img.i || '.jpg' AS object_key, img.i || '.jpg' AS file_name
+FROM (SELECT r.*, lower(r.category) || '/' || lower(r.category)
+               || lpad(((row_number() OVER (PARTITION BY r.category ORDER BY r.n) - 1) % 5 + 1)::text, 2, '0') AS folder,
+             get_byte(decode(md5('hs-ml-cover-' || r.n::text), 'hex'), 0) % 5 + 1 AS cover
+      FROM hs_seed_rows r) s
+CROSS JOIN generate_series(1, 5) AS img(i);
+
+INSERT INTO storage_objects (
+    id, original_name, object_key, bucket_name, content_type, size_bytes, checksum, extension,
+    owner_id, reference_type, reference_id, purpose, visibility, status,
+    active, created_at, updated_at, created_by, updated_by
+)
+SELECT DISTINCT ON (object_key) md5('homespace-seed-s3-object-' || object_key)::uuid::text, file_name, object_key,
+       'homespace-production-files', 'image/jpeg', 1000000, md5(object_key), 'jpg', owner_id, NULL, NULL,
+       'LISTING_IMAGE', 'PUBLIC', 'READY', true, now(), now(), owner_id, owner_id
+FROM hs_ml_media ORDER BY object_key, n
+ON CONFLICT (id) DO UPDATE SET original_name=excluded.original_name,
+    object_key=excluded.object_key, bucket_name=excluded.bucket_name, content_type=excluded.content_type,
+    size_bytes=excluded.size_bytes, checksum=excluded.checksum, extension=excluded.extension,
+    owner_id=excluded.owner_id, reference_type=excluded.reference_type,
+    reference_id=excluded.reference_id, purpose=excluded.purpose,
+    visibility=excluded.visibility, status='READY', active=true, updated_at=now(), updated_by=excluded.updated_by;
+
+INSERT INTO listing_media (
+    id, listing_id, storage_object_id, media_type, sort_order, is_cover, media_url,
+    active, created_at, updated_at, created_by, updated_by
+)
+SELECT md5('homespace-govap-300-v1-media-' || n::text || '-' || media_order::text)::uuid::text, listing_id::text,
+       md5('homespace-seed-s3-object-' || object_key)::uuid::text, 'IMAGE', sort_order, is_cover,
+       '""" + S3_BASE + """' || object_key, true, now(), now(), owner_id, owner_id
+FROM hs_ml_media
+ON CONFLICT (id) DO UPDATE SET listing_id=excluded.listing_id,
+    storage_object_id=excluded.storage_object_id, media_type=excluded.media_type,
+    sort_order=excluded.sort_order, is_cover=excluded.is_cover, media_url=excluded.media_url,
+    active=true, updated_at=now(), updated_by=excluded.updated_by;
+
+"""
+
+
 # Note: "seed" in the hs_seed_* tables and the BEGIN/END SEED markers below belongs to the template and must match it verbatim.
 def render(template: str, zone: str, addresses: list[dict], catalog: list[dict], bands: pd.DataFrame, zone_wards: pd.DataFrame) -> str:
     n = len(addresses)
@@ -123,6 +167,8 @@ def render(template: str, zone: str, addresses: list[dict], catalog: list[dict],
         "CREATE TEMP TABLE hs_seed_ward_catalog ON COMMIT DROP AS\n"
         "SELECT * FROM jsonb_to_recordset($hs_seed_wards$" + json.dumps(catalog, ensure_ascii=False) + "$hs_seed_wards$::jsonb)\n"
         "    AS w(city_id text, city text, ward_id text, ward text);\n-- END SEED ADMINISTRATIVE CATALOG"), "catalog block")
+    # Images: 5 per listing from the S3 seed sets instead of the template's 3 shared images.
+    sql = between(sql, "-- Demo: 3 shared S3 images", "-- BEGIN SEED NEARBY SNAPSHOT", MEDIA_SQL + "-- BEGIN SEED NEARBY SNAPSHOT", "media block")
     sql = between(sql, "-- BEGIN SEED NEARBY SNAPSHOT", "-- END SEED NEARBY SNAPSHOT",
                   "-- Nearby is dropped: nearby-place data exists only for the Go Vap area.", "nearby block")
     # 1. Price table per ward x category, built before hs_seed_rows.
@@ -148,6 +194,8 @@ def render(template: str, zone: str, addresses: list[dict], catalog: list[dict],
         ("Phải có 300 listing và 300 listing_addresses.", f"Must have {n} listings and {n} listing_addresses.", "msg 2"),
         ("WHERE (SELECT count(*) FROM hs_seed_rows s WHERE s.category=c.category) <> 100)", f"WHERE (SELECT count(*) FROM hs_seed_rows s WHERE s.category=c.category) <> {n // 3})", "per category"),
         ("Phải có đúng 100 tin mỗi loại hình.", f"Must have exactly {n // 3} listings per category.", "msg 3"),
+        ("m.active IS TRUE)<>3", "m.active IS TRUE)<>5", "media count"),
+        ("3 ảnh/ảnh bìa", "5 ảnh/ảnh bìa", "media msg"),
     ]:
         sql = replace_once(sql, old, new, label)
     sql = sql.replace("homespace-govap-300", f"homespace-ml-{zone}")

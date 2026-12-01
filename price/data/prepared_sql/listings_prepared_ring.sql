@@ -1958,28 +1958,25 @@ CROSS JOIN LATERAL unnest(ARRAY['MORNING','AFTERNOON','EVENING']) AS v(slot_name
 WHERE v.slot_name='AFTERNOON' OR (get_byte(decode(md5(n::text || v.slot_name), 'hex'), 0) % 4) <> 0
 ON CONFLICT DO NOTHING;
 
--- Demo: 3 shared S3 images (unique object_key) attached to every listing.
-WITH media_seed AS (
-    SELECT s.*, m.media_order, m.file_name, m.sample_url,
-           md5('homespace-seed-s3-object-' || m.media_order::text)::uuid::text AS storage_id,
-           md5('homespace-ml-ring-v1-media-' || s.n::text || '-' || m.media_order::text)::uuid::text AS media_id
-    FROM hs_seed_rows s
-    CROSS JOIN (VALUES
-      (1, '1.jfif', 'https://homespace-production-files.s3.ap-southeast-1.amazonaws.com/public/1.jfif'),
-      (2, '2.jfif', 'https://homespace-production-files.s3.ap-southeast-1.amazonaws.com/public/2.jfif'),
-      (3, '3.jfif', 'https://homespace-production-files.s3.ap-southeast-1.amazonaws.com/public/3.jfif')
-    ) AS m(media_order, file_name, sample_url)
-)
+-- Demo: 5 S3 images per listing from public/seed/<category>/<set>/1..5.jpg (list: price/data/images/README.md).
+CREATE TEMP TABLE hs_ml_media ON COMMIT DROP AS
+SELECT s.n, s.listing_id, s.owner_id, img.i AS media_order, img.i = s.cover AS is_cover, (img.i - s.cover + 5) % 5 AS sort_order,
+       'public/seed/' || s.folder || '/' || img.i || '.jpg' AS object_key, img.i || '.jpg' AS file_name
+FROM (SELECT r.*, lower(r.category) || '/' || lower(r.category)
+               || lpad(((row_number() OVER (PARTITION BY r.category ORDER BY r.n) - 1) % 5 + 1)::text, 2, '0') AS folder,
+             get_byte(decode(md5('hs-ml-cover-' || r.n::text), 'hex'), 0) % 5 + 1 AS cover
+      FROM hs_seed_rows r) s
+CROSS JOIN generate_series(1, 5) AS img(i);
+
 INSERT INTO storage_objects (
     id, original_name, object_key, bucket_name, content_type, size_bytes, checksum, extension,
     owner_id, reference_type, reference_id, purpose, visibility, status,
     active, created_at, updated_at, created_by, updated_by
 )
-SELECT storage_id, file_name,
-       'public/' || file_name, 'homespace-production-files',
-       'image/jpeg', 1000000, md5(file_name), 'jfif', owner_id, NULL, NULL,
+SELECT DISTINCT ON (object_key) md5('homespace-seed-s3-object-' || object_key)::uuid::text, file_name, object_key,
+       'homespace-production-files', 'image/jpeg', 1000000, md5(object_key), 'jpg', owner_id, NULL, NULL,
        'LISTING_IMAGE', 'PUBLIC', 'READY', true, now(), now(), owner_id, owner_id
-FROM (SELECT DISTINCT storage_id, file_name, sample_url, owner_id, media_order FROM media_seed) media_seed
+FROM hs_ml_media ORDER BY object_key, n
 ON CONFLICT (id) DO UPDATE SET original_name=excluded.original_name,
     object_key=excluded.object_key, bucket_name=excluded.bucket_name, content_type=excluded.content_type,
     size_bytes=excluded.size_bytes, checksum=excluded.checksum, extension=excluded.extension,
@@ -1987,24 +1984,14 @@ ON CONFLICT (id) DO UPDATE SET original_name=excluded.original_name,
     reference_id=excluded.reference_id, purpose=excluded.purpose,
     visibility=excluded.visibility, status='READY', active=true, updated_at=now(), updated_by=excluded.updated_by;
 
-WITH media_seed AS (
-    SELECT s.*, m.media_order, m.file_name, m.sample_url,
-           md5('homespace-seed-s3-object-' || m.media_order::text)::uuid::text AS storage_id,
-           md5('homespace-ml-ring-v1-media-' || s.n::text || '-' || m.media_order::text)::uuid::text AS media_id
-    FROM hs_seed_rows s
-    CROSS JOIN (VALUES
-      (1, '1.jfif', 'https://homespace-production-files.s3.ap-southeast-1.amazonaws.com/public/1.jfif'),
-      (2, '2.jfif', 'https://homespace-production-files.s3.ap-southeast-1.amazonaws.com/public/2.jfif'),
-      (3, '3.jfif', 'https://homespace-production-files.s3.ap-southeast-1.amazonaws.com/public/3.jfif')
-    ) AS m(media_order, file_name, sample_url)
-)
 INSERT INTO listing_media (
     id, listing_id, storage_object_id, media_type, sort_order, is_cover, media_url,
     active, created_at, updated_at, created_by, updated_by
 )
-SELECT media_id, listing_id::text, storage_id, 'IMAGE', media_order - 1,
-       media_order = 1, sample_url, true, now(), now(), owner_id, owner_id
-FROM media_seed
+SELECT md5('homespace-ml-ring-v1-media-' || n::text || '-' || media_order::text)::uuid::text, listing_id::text,
+       md5('homespace-seed-s3-object-' || object_key)::uuid::text, 'IMAGE', sort_order, is_cover,
+       'https://homespace-production-files.s3.ap-southeast-1.amazonaws.com/' || object_key, true, now(), now(), owner_id, owner_id
+FROM hs_ml_media
 ON CONFLICT (id) DO UPDATE SET listing_id=excluded.listing_id,
     storage_object_id=excluded.storage_object_id, media_type=excluded.media_type,
     sort_order=excluded.sort_order, is_cover=excluded.is_cover, media_url=excluded.media_url,
@@ -2174,11 +2161,11 @@ DO $$ BEGIN
            OR l.deposit_amount IS NOT NULL
            OR NOT EXISTS (SELECT 1 FROM listing_viewing_days d WHERE d.listing_id=l.id)
            OR NOT EXISTS (SELECT 1 FROM listing_viewing_slots v WHERE v.listing_id=l.id)
-           OR (SELECT count(*) FROM listing_media m WHERE m.listing_id=l.id AND m.active IS TRUE)<>3
+           OR (SELECT count(*) FROM listing_media m WHERE m.listing_id=l.id AND m.active IS TRUE)<>5
            OR (SELECT count(*) FROM listing_media m WHERE m.listing_id=l.id AND m.active IS TRUE AND m.is_cover)<>1
            OR NOT EXISTS (SELECT 1 FROM listing_custom_amenities a WHERE a.listing_id=l.id AND nullif(btrim(a.name),'') IS NOT NULL)
     ) THEN
-        RAISE EXCEPTION 'Thiếu điều kiện thuê, lịch xem nhà, 3 ảnh/ảnh bìa hoặc tiện ích tùy chỉnh';
+        RAISE EXCEPTION 'Thiếu điều kiện thuê, lịch xem nhà, 5 ảnh/ảnh bìa hoặc tiện ích tùy chỉnh';
     END IF;
 END $$;
 
