@@ -1,4 +1,4 @@
-"""Compare the columns of listings.csv with the columns Core really writes (taken from the INSERTs in the hs-infra reference SQL, read only).
+"""Compare the columns of listings.csv with the columns Core really writes (taken from the INSERTs in the reference SQL template, read only).
 
 Run: uv run python price/1_prepare_data/check_core_mapping.py
 """
@@ -8,7 +8,7 @@ from pathlib import Path
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[2]
-REFERENCE_SQL = ROOT.parent / "hs-infra/postgres/seed/listings_seed_hcm.sql"
+REFERENCE_SQL = ROOT / "price/1_prepare_data/template/listings_seed_hcm.sql"
 TABLES = ["listings", "listing_addresses", "listing_house_details", "listing_apartment_details",
           "listing_room_details", "listing_charges", "listing_amenities", "listing_furnishing_assets"]
 

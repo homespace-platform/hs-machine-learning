@@ -12,7 +12,7 @@ import pandas as pd
 import requests
 
 ROOT = Path(__file__).resolve().parents[2]
-CATALOG = ROOT.parent / "hs-web-app" / "data" / "vietmap" / "ward.json"
+CATALOG = ROOT / "price" / "0_market" / "ward.json"  # copy of hs-web-app/data/vietmap/ward.json
 OUT = ROOT / "price" / "0_market" / "wards.csv"
 HCM_CITY_ID = "12"
 # Bounding box of HCMC (after the merger the catalog also holds Binh Duong / Vung Tau; only the old HCMC part is wanted)

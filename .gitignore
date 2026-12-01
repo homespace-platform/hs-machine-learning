@@ -4,6 +4,7 @@ __pycache__/
 .pytest_cache/
 price/data/*
 !price/data/.gitkeep
+!price/data/prepared_sql/
 price/artifacts/*
 !price/artifacts/.gitkeep
 !price/artifacts/backup/

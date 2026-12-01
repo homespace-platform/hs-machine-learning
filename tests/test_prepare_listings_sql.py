@@ -22,7 +22,7 @@ def test_street_name_adds_prefix_once():
     assert b.street_name("Quốc lộ 22") == "Quốc lộ 22"
 
 
-@pytest.mark.skipif(not b.TEMPLATE.exists(), reason="needs hs-infra next to this repo")
+@pytest.mark.skipif(not b.TEMPLATE.exists(), reason="template missing")
 def test_render_replaces_template_pieces_and_keeps_structure():
     wards = pd.DataFrame([{"zone": "central", "ward_code": "1", "ward": "Phường Bến Thành", "lat": 10.77, "lon": 106.69}])
     streets = pd.DataFrame([{"ward_code": "1", "street": "Lê Lợi", "lat": 10.771, "lon": 106.698}])

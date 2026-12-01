@@ -1,4 +1,4 @@
-"""Build 3 listing SQL files (central / ring / outer zone) from the template hs-infra/postgres/seed/listings_seed_hcm.sql.
+"""Build 3 listing SQL files (central / ring / outer zone) from the template price/1_prepare_data/template/listings_seed_hcm.sql (copied from the old hs-infra seed).
 
 The template is only READ. Every table, column, rule and check of the original template is kept, so the structure cannot drift from Core.
 Only 5 things are replaced:
@@ -21,7 +21,7 @@ import numpy as np
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[2]
-TEMPLATE = ROOT.parent / "hs-infra/postgres/seed/listings_seed_hcm.sql"
+TEMPLATE = ROOT / "price/1_prepare_data/template/listings_seed_hcm.sql"
 OUT_DIR = ROOT / "price/data/prepared_sql"
 TOTALS = {"central": 900, "ring": 1350, "outer": 750}  # divisible by 15
 SPARSE_POINTS = 3  # "sparse" wards deliberately get only 3 listings
@@ -106,7 +106,7 @@ def price_sql(bands: pd.DataFrame) -> str:
          ) / 50000) * 50000)::numeric(18,2) AS price_amount,"""
 
 
-# Note: "seed" in the hs_seed_* tables and the BEGIN/END SEED markers below belongs to the hs-infra template and must match it verbatim.
+# Note: "seed" in the hs_seed_* tables and the BEGIN/END SEED markers below belongs to the template and must match it verbatim.
 def render(template: str, zone: str, addresses: list[dict], catalog: list[dict], bands: pd.DataFrame, zone_wards: pd.DataFrame) -> str:
     n = len(addresses)
     assert n % 15 == 0, "the listing count must be divisible by 15"
@@ -135,7 +135,7 @@ def render(template: str, zone: str, addresses: list[dict], catalog: list[dict],
     pattern = re.compile(r"\(CASE category\n\s+WHEN 'HOUSE' THEN round\(\(4000000.*?END\)::numeric\(18,2\) AS price_amount,", re.S)
     assert len(pattern.findall(sql)) == 1, "template changed: price formula not found"
     sql = pattern.sub(lambda _: price_sql(bands), sql)
-    # 3. Counters and ID prefix. The Vietnamese strings below are matched verbatim against the hs-infra template, so they must stay Vietnamese.
+    # 3. Counters and ID prefix. The Vietnamese strings below are matched verbatim against the template, so they must stay Vietnamese.
     for old, new, label in [
         ("(SELECT count(*) FROM hs_seed_addresses) <> 300", f"(SELECT count(*) FROM hs_seed_addresses) <> {n}", "count 1"),
         ("count(DISTINCT address_id) FROM hs_seed_addresses) <> 300", f"count(DISTINCT address_id) FROM hs_seed_addresses) <> {n}", "count 2"),

@@ -1,6 +1,6 @@
 """Generate ~3,000 simulated rental listings around the wards in wards.csv -> price/data/listings.csv.
 
-Column names and enum values match the Core fields (hs-listing-service), checked against hs-infra/postgres/seed/listings_seed_hcm.sql.
+Column names and enum values match the Core fields (hs-listing-service), checked against price/1_prepare_data/template/listings_seed_hcm.sql.
 Price = zone x category price per m2 x area x (furnishing, amenities, category-specific features) x distance-to-centre
 factor x lognormal noise, plus ~2% abnormal listings. The random state is fixed, so a rerun gives the same result.
 """

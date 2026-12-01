@@ -19,4 +19,4 @@ The operating guide is in Vietnamese: [docs/HUONG_DAN_TRAIN.md](docs/HUONG_DAN_T
 
 - Training data is simulated until real listings exist. Error figures on simulated data show that the pipeline works; they do not measure accuracy on the real market.
 - Street names and reference coordinates come from OpenStreetMap, (c) OpenStreetMap contributors, ODbL.
-- Reference data in `hs-infra/postgres` is only read, never modified.
+- The listing SQL template lives in `price/1_prepare_data/template/`; the 3 generated seed files are in `price/data/prepared_sql/`.
