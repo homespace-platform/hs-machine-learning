@@ -1958,15 +1958,33 @@ CROSS JOIN LATERAL unnest(ARRAY['MORNING','AFTERNOON','EVENING']) AS v(slot_name
 WHERE v.slot_name='AFTERNOON' OR (get_byte(decode(md5(n::text || v.slot_name), 'hex'), 0) % 4) <> 0
 ON CONFLICT DO NOTHING;
 
--- Demo: 5 S3 images per listing from public/seed/<category>/<set>/1..5.jpg (list: price/data/images/README.md).
+-- Demo: 10 S3 images per listing from public/seed/<category>/<set>/1..10.<jpg|webp> (list: price/data/images/README.md).
+CREATE TEMP TABLE hs_ml_image_set(folder, ext) ON COMMIT DROP AS VALUES
+    ('apartment/apartment01', 'jpg'),
+    ('apartment/apartment02', 'jpg'),
+    ('apartment/apartment03', 'jpg'),
+    ('apartment/apartment04', 'jpg'),
+    ('apartment/apartment05', 'jpg'),
+    ('house/house01', 'webp'),
+    ('house/house02', 'webp'),
+    ('house/house03', 'webp'),
+    ('house/house04', 'webp'),
+    ('house/house05', 'webp'),
+    ('room/room01', 'webp'),
+    ('room/room02', 'jpg'),
+    ('room/room03', 'webp'),
+    ('room/room04', 'webp'),
+    ('room/room05', 'webp');
+
 CREATE TEMP TABLE hs_ml_media ON COMMIT DROP AS
-SELECT s.n, s.listing_id, s.owner_id, img.i AS media_order, img.i = s.cover AS is_cover, (img.i - s.cover + 5) % 5 AS sort_order,
-       'public/seed/' || s.folder || '/' || img.i || '.jpg' AS object_key, img.i || '.jpg' AS file_name
+SELECT s.n, s.listing_id, s.owner_id, img.i AS media_order, img.i = s.cover AS is_cover, (img.i - s.cover + 10) % 10 AS sort_order,
+       'public/seed/' || s.folder || '/' || img.i || '.' || f.ext AS object_key, img.i || '.' || f.ext AS file_name, f.ext
 FROM (SELECT r.*, lower(r.category) || '/' || lower(r.category)
                || lpad(((row_number() OVER (PARTITION BY r.category ORDER BY r.n) - 1) % 5 + 1)::text, 2, '0') AS folder,
-             get_byte(decode(md5('hs-ml-cover-' || r.n::text), 'hex'), 0) % 5 + 1 AS cover
+             get_byte(decode(md5('hs-ml-cover-' || r.n::text), 'hex'), 0) % 10 + 1 AS cover
       FROM hs_seed_rows r) s
-CROSS JOIN generate_series(1, 5) AS img(i);
+JOIN hs_ml_image_set f ON f.folder = s.folder
+CROSS JOIN generate_series(1, 10) AS img(i);
 
 INSERT INTO storage_objects (
     id, original_name, object_key, bucket_name, content_type, size_bytes, checksum, extension,
@@ -1974,7 +1992,7 @@ INSERT INTO storage_objects (
     active, created_at, updated_at, created_by, updated_by
 )
 SELECT DISTINCT ON (object_key) md5('homespace-seed-s3-object-' || object_key)::uuid::text, file_name, object_key,
-       'homespace-production-files', 'image/jpeg', 1000000, md5(object_key), 'jpg', owner_id, NULL, NULL,
+       'homespace-production-files', CASE ext WHEN 'jpg' THEN 'image/jpeg' ELSE 'image/' || ext END, 1000000, md5(object_key), ext, owner_id, NULL, NULL,
        'LISTING_IMAGE', 'PUBLIC', 'READY', true, now(), now(), owner_id, owner_id
 FROM hs_ml_media ORDER BY object_key, n
 ON CONFLICT (id) DO UPDATE SET original_name=excluded.original_name,
@@ -2161,11 +2179,11 @@ DO $$ BEGIN
            OR l.deposit_amount IS NOT NULL
            OR NOT EXISTS (SELECT 1 FROM listing_viewing_days d WHERE d.listing_id=l.id)
            OR NOT EXISTS (SELECT 1 FROM listing_viewing_slots v WHERE v.listing_id=l.id)
-           OR (SELECT count(*) FROM listing_media m WHERE m.listing_id=l.id AND m.active IS TRUE)<>5
+           OR (SELECT count(*) FROM listing_media m WHERE m.listing_id=l.id AND m.active IS TRUE)<>10
            OR (SELECT count(*) FROM listing_media m WHERE m.listing_id=l.id AND m.active IS TRUE AND m.is_cover)<>1
            OR NOT EXISTS (SELECT 1 FROM listing_custom_amenities a WHERE a.listing_id=l.id AND nullif(btrim(a.name),'') IS NOT NULL)
     ) THEN
-        RAISE EXCEPTION 'Thiếu điều kiện thuê, lịch xem nhà, 5 ảnh/ảnh bìa hoặc tiện ích tùy chỉnh';
+        RAISE EXCEPTION 'Thiếu điều kiện thuê, lịch xem nhà, 10 ảnh/ảnh bìa hoặc tiện ích tùy chỉnh';
     END IF;
 END $$;
 

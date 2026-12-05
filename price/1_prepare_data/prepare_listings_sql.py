@@ -107,16 +107,35 @@ def price_sql(bands: pd.DataFrame) -> str:
 
 
 S3_BASE = "https://homespace-production-files.s3.ap-southeast-1.amazonaws.com/"
-# 5 images from one of the 5 S3 sets of the listing's category (sets spread round-robin); the cover is random but fixed per listing.
-MEDIA_SQL = """-- Demo: 5 S3 images per listing from public/seed/<category>/<set>/1..5.jpg (list: price/data/images/README.md).
+IMAGES_DIR = ROOT / "price/data/images"  # mirrors s3://<bucket>/public/seed/
+IMAGES_PER_SET = 10
+
+
+def image_sets() -> dict[str, str]:
+    """Set folder -> file extension, read from disk so the SQL always matches what was uploaded."""
+    sets = {}
+    for folder in sorted(p for p in IMAGES_DIR.glob("*/*") if p.is_dir()):
+        names = {f.name for f in folder.iterdir()}
+        ext = next(iter(names)).rsplit(".", 1)[-1]
+        assert ext in ("jpg", "webp") and names == {f"{i}.{ext}" for i in range(1, IMAGES_PER_SET + 1)}, f"bad image set {folder}"
+        sets[f"{folder.parent.name}/{folder.name}"] = ext
+    return sets
+
+
+# All 10 images of one of the 5 S3 sets of the listing's category (sets spread round-robin); the cover is random but fixed per listing.
+MEDIA_SQL = """-- Demo: 10 S3 images per listing from public/seed/<category>/<set>/1..10.<jpg|webp> (list: price/data/images/README.md).
+CREATE TEMP TABLE hs_ml_image_set(folder, ext) ON COMMIT DROP AS VALUES
+    """ + ",\n    ".join(f"('{folder}', '{ext}')" for folder, ext in image_sets().items()) + """;
+
 CREATE TEMP TABLE hs_ml_media ON COMMIT DROP AS
-SELECT s.n, s.listing_id, s.owner_id, img.i AS media_order, img.i = s.cover AS is_cover, (img.i - s.cover + 5) % 5 AS sort_order,
-       'public/seed/' || s.folder || '/' || img.i || '.jpg' AS object_key, img.i || '.jpg' AS file_name
+SELECT s.n, s.listing_id, s.owner_id, img.i AS media_order, img.i = s.cover AS is_cover, (img.i - s.cover + 10) % 10 AS sort_order,
+       'public/seed/' || s.folder || '/' || img.i || '.' || f.ext AS object_key, img.i || '.' || f.ext AS file_name, f.ext
 FROM (SELECT r.*, lower(r.category) || '/' || lower(r.category)
                || lpad(((row_number() OVER (PARTITION BY r.category ORDER BY r.n) - 1) % 5 + 1)::text, 2, '0') AS folder,
-             get_byte(decode(md5('hs-ml-cover-' || r.n::text), 'hex'), 0) % 5 + 1 AS cover
+             get_byte(decode(md5('hs-ml-cover-' || r.n::text), 'hex'), 0) % 10 + 1 AS cover
       FROM hs_seed_rows r) s
-CROSS JOIN generate_series(1, 5) AS img(i);
+JOIN hs_ml_image_set f ON f.folder = s.folder
+CROSS JOIN generate_series(1, 10) AS img(i);
 
 INSERT INTO storage_objects (
     id, original_name, object_key, bucket_name, content_type, size_bytes, checksum, extension,
@@ -124,7 +143,7 @@ INSERT INTO storage_objects (
     active, created_at, updated_at, created_by, updated_by
 )
 SELECT DISTINCT ON (object_key) md5('homespace-seed-s3-object-' || object_key)::uuid::text, file_name, object_key,
-       'homespace-production-files', 'image/jpeg', 1000000, md5(object_key), 'jpg', owner_id, NULL, NULL,
+       'homespace-production-files', CASE ext WHEN 'jpg' THEN 'image/jpeg' ELSE 'image/' || ext END, 1000000, md5(object_key), ext, owner_id, NULL, NULL,
        'LISTING_IMAGE', 'PUBLIC', 'READY', true, now(), now(), owner_id, owner_id
 FROM hs_ml_media ORDER BY object_key, n
 ON CONFLICT (id) DO UPDATE SET original_name=excluded.original_name,
@@ -167,7 +186,7 @@ def render(template: str, zone: str, addresses: list[dict], catalog: list[dict],
         "CREATE TEMP TABLE hs_seed_ward_catalog ON COMMIT DROP AS\n"
         "SELECT * FROM jsonb_to_recordset($hs_seed_wards$" + json.dumps(catalog, ensure_ascii=False) + "$hs_seed_wards$::jsonb)\n"
         "    AS w(city_id text, city text, ward_id text, ward text);\n-- END SEED ADMINISTRATIVE CATALOG"), "catalog block")
-    # Images: 5 per listing from the S3 seed sets instead of the template's 3 shared images.
+    # Images: 10 per listing from the S3 seed sets instead of the template's 3 shared images.
     sql = between(sql, "-- Demo: 3 shared S3 images", "-- BEGIN SEED NEARBY SNAPSHOT", MEDIA_SQL + "-- BEGIN SEED NEARBY SNAPSHOT", "media block")
     sql = between(sql, "-- BEGIN SEED NEARBY SNAPSHOT", "-- END SEED NEARBY SNAPSHOT",
                   "-- Nearby is dropped: nearby-place data exists only for the Go Vap area.", "nearby block")
@@ -194,8 +213,8 @@ def render(template: str, zone: str, addresses: list[dict], catalog: list[dict],
         ("Phải có 300 listing và 300 listing_addresses.", f"Must have {n} listings and {n} listing_addresses.", "msg 2"),
         ("WHERE (SELECT count(*) FROM hs_seed_rows s WHERE s.category=c.category) <> 100)", f"WHERE (SELECT count(*) FROM hs_seed_rows s WHERE s.category=c.category) <> {n // 3})", "per category"),
         ("Phải có đúng 100 tin mỗi loại hình.", f"Must have exactly {n // 3} listings per category.", "msg 3"),
-        ("m.active IS TRUE)<>3", "m.active IS TRUE)<>5", "media count"),
-        ("3 ảnh/ảnh bìa", "5 ảnh/ảnh bìa", "media msg"),
+        ("m.active IS TRUE)<>3", "m.active IS TRUE)<>10", "media count"),
+        ("3 ảnh/ảnh bìa", "10 ảnh/ảnh bìa", "media msg"),
     ]:
         sql = replace_once(sql, old, new, label)
     sql = sql.replace("homespace-govap-300", f"homespace-ml-{zone}")
