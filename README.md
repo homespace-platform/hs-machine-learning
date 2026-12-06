@@ -1,22 +1,107 @@
-# hs-machine-learning
+<div align="center">
 
-Machine learning lab for HomeSpace, kept apart from the main codebase. Models are built and evaluated here; a model that passes the bar is handed to `hs-ai-service`.
+# HomeSpace Machine Learning Lab
 
-## Rental price suggestion (`price/`)
+**Where HomeSpace models are built, evaluated and handed to the AI service.**
 
-Suggests a monthly rent for a room, apartment or house from its area, location, furnishing and features. The model is a random forest trained on listings exported from the Core database; it predicts price per m2 and is compared with a median-price lookup.
+**English** · [Tiếng Việt](README.vi.md)
 
-| Folder | Content |
+![Python 3.12](https://img.shields.io/badge/Python%203.12-2563eb?style=flat-square) ![scikit-learn](https://img.shields.io/badge/scikit--learn-2563eb?style=flat-square) ![pandas](https://img.shields.io/badge/pandas-2563eb?style=flat-square) ![Jupyter](https://img.shields.io/badge/Jupyter-2563eb?style=flat-square) ![Last commit](https://img.shields.io/github/last-commit/homespace-platform/hs-machine-learning?style=flat-square&label=last%20commit) ![Commits](https://img.shields.io/github/commit-activity/t/homespace-platform/hs-machine-learning?style=flat-square&label=commits)
+
+</div>
+
+---
+
+## Overview
+
+A lab kept apart from the main codebase. It currently hosts the rental price suggestion model: a random forest that predicts price per m² from area, location, furnishing and features, compared with a median-price baseline. A model that passes the quality bar is published to `hs-ai-service`. The repository also generates the 3,000-listing seed data set.
+
+## Key features
+
+- **Data preparation** — market price bands, wards, real street names (OpenStreetMap) and a listing generator.
+- **Training pipeline** — feature engineering, training and evaluation with charts.
+- **Quality gate publishing** — copies the model into `hs-ai-service` only if it passes the bar.
+- **Seed SQL** — 3 prepared SQL files with images hosted on S3.
+
+## Role in the platform
+
+| | |
 |---|---|
-| `0_market/` | Ward list with coordinates, real street names, and the zone price levels used to simulate data |
-| `1_prepare_data/` | Data generation, SQL builder for the prepared listings, and the export query for Core |
-| `2_model/` | Feature engineering, training, and publishing the model to `hs-ai-service` |
-| `3_evaluation/` | Evaluation notebook and charts |
+| **Port / endpoint** | `n/a` |
+| **Depends on** | Core PostgreSQL (export), Docker |
+| **Used by** | hs-ai-service consumes `price_model.pkl` |
+| **Deployment** | Run manually; no service |
 
-The operating guide is in Vietnamese: [docs/HUONG_DAN_TRAIN.md](docs/HUONG_DAN_TRAIN.md).
+### Architecture
 
-## Data and licence notes
+```mermaid
+flowchart LR
+    web["Web<br/>Next.js"] & mobile["Mobile<br/>Expo"] & admin["Admin<br/>React + Vite"] --> gw["API Gateway<br/>:8080"]
+    gw --> core["Core API<br/>:8081"] & ai["AI Service<br/>:8084"] & chat["Chat<br/>:8082"] & news["News<br/>:8083"] & notif["Notification<br/>:8085"]
+    gw -. discovery .-> eureka["Discovery<br/>:8761"]
+    kc["Keycloak"] -. JWT .-> gw
+    core --> pg[("PostgreSQL")] & redis[("Redis")]
+    core --> chain["Smart contracts<br/>Sepolia"]
+    ai --> pgv[("pgvector")] & mongo[("MongoDB")]
+    ai -. price model .- ml["Machine learning lab"]
+    chat & news & notif --> mongo
+    core & chat & news & kc --> kafka{{"Kafka"}} --> notif
+    classDef cur fill:#2563eb,stroke:#1e3a8a,color:#fff,stroke-width:3px
+    class ml cur
+```
 
-- Training data is simulated until real listings exist. Error figures on simulated data show that the pipeline works; they do not measure accuracy on the real market.
-- Street names and reference coordinates come from OpenStreetMap, (c) OpenStreetMap contributors, ODbL.
-- The listing SQL template lives in `price/1_prepare_data/template/`; the 3 generated seed files are in `price/data/prepared_sql/`.
+## Tech stack
+
+| Layer | Technology |
+|---|---|
+| Language | Python ≥ 3.12 |
+| Libraries | scikit-learn, pandas, joblib, matplotlib |
+| Tooling | uv, JupyterLab, pytest, Make |
+
+## Getting started
+
+**Prerequisites:** Python ≥ 3.12, uv, Docker (local Core database).
+
+**Run locally**
+
+```bash
+uv sync
+make train      # export data -> train -> charts -> publish to hs-ai-service
+```
+
+**Test and build**
+
+```bash
+make test
+```
+
+## Configuration
+
+`make train CONTAINER=<postgres container> DB=<database>` selects the source database. Simulated data proves the pipeline only; error figures do not measure accuracy on the real market until real listings exist.
+
+## Project structure
+
+| Path | Description |
+|---|---|
+| `price/0_market/` | Wards, streets and price bands |
+| `price/1_prepare_data/` | Data generation and seed SQL builder |
+| `price/2_model/` | Features, training and publishing |
+| `price/3_evaluation/` | Evaluation notebook and charts |
+| `price/data/` | Listings, prepared SQL and images |
+
+## Documentation
+
+- [Training guide (Vietnamese)](docs/HUONG_DAN_TRAIN.md)
+- [Seed image list](price/data/images/README.md)
+
+## Related repositories
+
+[`hs-ai-service`](https://github.com/homespace-platform/hs-ai-service) · [`hs-core-api`](https://github.com/homespace-platform/hs-core-api)
+
+---
+
+<div align="center">
+
+Part of **[HomeSpace Platform](https://github.com/homespace-platform)**
+
+</div>
