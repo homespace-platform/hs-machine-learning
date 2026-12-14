@@ -5,7 +5,7 @@ SELECT substring(status_reason from '[^ ]+$') AS zone, category, count(*) AS n,
        count(*) FILTER (WHERE status = 'PUBLISHED' AND active) AS published
 FROM listings WHERE status_reason LIKE 'DEMO ML%' GROUP BY 1, 2 ORDER BY 1, 2;
 
--- Expected: 3000 listings, 3000 addresses, 9000 images; charges and policies have several rows per listing.
+-- Expected: 3000 listings, 3000 addresses, 30000 images (10 per listing); charges and policies have several rows per listing.
 SELECT count(*) AS demo_listings,
        (SELECT count(*) FROM listing_addresses a JOIN listings x ON x.id = a.listing_id WHERE x.status_reason LIKE 'DEMO ML%') AS addresses,
        (SELECT count(*) FROM listing_media m JOIN listings x ON x.id = m.listing_id WHERE x.status_reason LIKE 'DEMO ML%') AS media,
