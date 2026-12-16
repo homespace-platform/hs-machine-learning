@@ -72,39 +72,47 @@ def fit(df: pd.DataFrame, seed: int = 42) -> RandomForestRegressor:
         featurize(df), np.log(df["price"] / df["area_m2"]))
 
 
-def run(df: pd.DataFrame, out_dir: Path, seed: int = 42) -> dict:
-    df = clean(df)
-    held_wards = pick_held_out_wards(df)
-    held = df[df["ward"].isin(held_wards)]
-    rest = df[~df["ward"].isin(held_wards)]
-    train, test = train_test_split(rest, test_size=0.2, random_state=seed)
+def split_data(df: pd.DataFrame, seed: int = 42):
+    """Set both evaluation groups aside before computing any price thresholds."""
+    if not np.isfinite(df["price"]).all() or (df["price"] <= 0).any():
+        raise ValueError("Expected positive, finite monthly prices")
+    featurize(df)  # validate raw inputs before any rows can be filtered out
+    held = df["ward"].isin(pick_held_out_wards(df))
+    raw_train, test = train_test_split(df[~held], test_size=0.2, random_state=seed)
+    return clean(raw_train), test, df[held]
 
+
+def run(df: pd.DataFrame, out_dir: Path, seed: int = 42) -> dict:
+    train, test, held = split_data(df, seed)
     model = fit(train, seed)
-    predict = lambda m, d: np.exp(m.predict(featurize(d))) * d["area_m2"].to_numpy()
+    predictions = np.exp(model.predict(featurize(test))) * test["area_m2"].to_numpy()
+    held_predictions = np.exp(model.predict(featurize(held))) * held["area_m2"].to_numpy()
     results = {
         "n_train": len(train), "n_test": len(test), "n_held_out_rows": len(held),
-        "test_ml": score(test["price"], predict(model, test)),
+        "test_ml": score(test["price"], predictions),
         "test_baseline": score(test["price"], baseline_predict(train, test)),
         # Wards absent from the training data: the baseline must fall back to the zone price, ML uses the location.
-        "unseen_wards_ml": score(held["price"], predict(model, held)),
+        "unseen_wards_ml": score(held["price"], held_predictions),
         "unseen_wards_baseline": score(held["price"], baseline_predict(train, held)),
     }
     # Error per group: the overall number can hide a weak group (category, zone, wards with few listings).
-    ape = (np.abs(predict(model, test) - test["price"]) / test["price"] * 100).to_numpy()
+    ape = (np.abs(predictions - test["price"]) / test["price"] * 100).to_numpy()
     ward_size = pd.cut(test["ward"].map(train.groupby("ward").size()).fillna(0), [-1, 10, 60, np.inf],
                        labels=["<=10 listings", "11-60 listings", ">60 listings"])
 
-    def by(keys) -> dict:
-        grouped = pd.DataFrame({"k": keys.to_numpy(), "ape": ape}).groupby("k", observed=True)["ape"]
+    def by(keys, errors=ape) -> dict:
+        grouped = pd.DataFrame({"k": keys.to_numpy(), "ape": errors}).groupby("k", observed=True)["ape"]
         return {str(k): {"n": int(v.size), "MAPE_%": round(float(v.mean()), 1)} for k, v in grouped}
 
     results.update(test_by_category=by(test["category"]), test_by_zone=by(test["zone"]), test_by_ward_size=by(ward_size))
-    final = fit(rest, seed)  # the model that ships: trained on everything except the held-out wards scored above
+    held_ape = np.abs(held_predictions / held["price"].to_numpy() - 1) * 100
+    results["unseen_by_ward"] = by(held["ward"], held_ape)
+    results["n_filtered"] = len(df) - len(train) - len(test) - len(held)
+    results["seed"] = seed
     out_dir.mkdir(parents=True, exist_ok=True)
-    joblib.dump({"model": final, "features": FEATURES, "target": "log_price_per_m2", "sklearn_version": sklearn.__version__,
+    joblib.dump({"model": model, "features": FEATURES, "target": "log_price_per_m2", "sklearn_version": sklearn.__version__,
                  "trained_at": datetime.now(timezone.utc).isoformat(), "metrics": results,
-                 # The homepage price reference starts from these (typical unit per category, ward positions) and asks the model.
-                 "defaults": category_defaults(df), "wards": ward_positions(df), "ranges": input_ranges(df), "data_note": DATA_NOTE}, out_dir / "price_model.pkl")
+                 "defaults": category_defaults(train), "wards": ward_positions(train), "ranges": input_ranges(train), "data_note": DATA_NOTE}, out_dir / "price_model.pkl")
     (out_dir / "metrics.json").write_text(json.dumps(results, ensure_ascii=False, indent=2), "utf-8")
     return results
 

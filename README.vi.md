@@ -14,7 +14,9 @@
 
 ## Tổng quan
 
-Phòng thí nghiệm tách khỏi codebase chính. Hiện chứa mô hình gợi ý giá thuê: random forest dự đoán giá/m² từ diện tích, vị trí, nội thất và tiện ích, so sánh với baseline giá trung vị. Mô hình đạt ngưỡng chất lượng sẽ được xuất bản sang `hs-ai-service`. Repo cũng sinh bộ dữ liệu seed 3.000 tin đăng.
+Phòng thí nghiệm tách khỏi codebase chính. Hiện chứa mô hình gợi ý giá thuê: random forest dự đoán giá/m² từ loại nhà, tọa độ, diện tích và nội thất, so sánh với baseline giá trung vị. `hs-ai-service` dùng mô hình bốn tiêu chí và chỉ trả giá khi đủ dữ liệu. Repo cũng sinh bộ dữ liệu seed 3.000 tin đăng.
+
+[Cách đọc 9 biểu đồ và sơ đồ quy trình và 4 tiêu chí định giá](docs/README.md)
 
 ## Tính năng chính
 
@@ -60,13 +62,13 @@ flowchart LR
 
 ## Bắt đầu
 
-**Yêu cầu:** Python ≥ 3.12, uv, Docker (database Core local).
+**Yêu cầu:** Python ≥ 3.12, uv. Docker chỉ cần cho bước xuất dữ liệu Core.
 
 **Chạy local**
 
 ```bash
 uv sync
-make train      # export data -> train -> charts -> publish to hs-ai-service
+make model charts
 ```
 
 **Kiểm thử và build**
@@ -77,7 +79,7 @@ make test
 
 ## Cấu hình
 
-`make train CONTAINER=<container postgres> DB=<database>` chọn database nguồn. Dữ liệu mô phỏng chỉ chứng minh pipeline chạy; sai số chưa đo độ chính xác trên thị trường thật cho đến khi có tin đăng thật.
+Dùng `make model charts` để chạy với CSV hiện có. `make train` còn xuất dữ liệu từ Core và gọi bước chuyển mô hình sang AI Service. Giữ đúng thứ tự 7 cột khi cập nhật mô hình. Kết quả mô phỏng chưa đo độ chính xác trên thị trường thực.
 
 ## Cấu trúc thư mục
 

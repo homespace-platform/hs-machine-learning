@@ -14,7 +14,9 @@
 
 ## Overview
 
-A lab kept apart from the main codebase. It currently hosts the rental price suggestion model: a random forest that predicts price per m² from area, location, furnishing and features, compared with a median-price baseline. A model that passes the quality bar is published to `hs-ai-service`. The repository also generates the 3,000-listing seed data set.
+A lab kept apart from the main codebase. It currently hosts the rental price suggestion model: a random forest that predicts price per m² from category, coordinates, area, and furnishing, compared with a median-price baseline. `hs-ai-service` uses the four-input model and checks coverage before prediction. The repository also generates the 3,000-listing seed data set.
+
+[Four inputs, nine charts and a training flowchart (Vietnamese)](docs/README.md)
 
 ## Key features
 
@@ -60,13 +62,13 @@ flowchart LR
 
 ## Getting started
 
-**Prerequisites:** Python ≥ 3.12, uv, Docker (local Core database).
+**Prerequisites:** Python ≥ 3.12, uv. Docker is only needed for a Core database export.
 
 **Run locally**
 
 ```bash
 uv sync
-make train      # export data -> train -> charts -> publish to hs-ai-service
+make model charts
 ```
 
 **Test and build**
@@ -77,7 +79,7 @@ make test
 
 ## Configuration
 
-`make train CONTAINER=<postgres container> DB=<database>` selects the source database. Simulated data proves the pipeline only; error figures do not measure accuracy on the real market until real listings exist.
+Use `make model charts` with the existing CSV. `make train` also exports from Core and invokes publishing. Keep the seven encoded columns in sync with the AI service. Simulated results do not establish real-market accuracy.
 
 ## Project structure
 
